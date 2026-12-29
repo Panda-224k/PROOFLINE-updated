@@ -1,0 +1,9 @@
+@import "tailwindcss";
+body { @apply bg-[#0a1120] text-slate-200 antialiased; font-family: "Segoe UI", system-ui, sans-serif; }
+.card { @apply rounded-xl border border-white/10 bg-[#111b2e] p-5; }
+.btn { @apply rounded-lg px-4 py-2 text-sm font-semibold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed; }
+.primary { @apply bg-teal-400 text-slate-950 hover:bg-teal-300; }
+.ghost { @apply border border-white/15 hover:bg-white/5; }
+.input { @apply w-full rounded-lg border border-white/10 bg-[#0a1120] px-3 py-2 text-sm outline-none focus:border-teal-400; }
+.label { @apply text-xs font-semibold uppercase tracking-wider text-slate-400; }
+@media print { body { @apply bg-white text-black; } .card { @apply border-gray-300 bg-white break-inside-avoid; } .noprint { display: none !important; } .label { @apply text-gray-600; } }
