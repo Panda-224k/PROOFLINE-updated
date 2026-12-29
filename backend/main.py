@@ -1,4 +1,5 @@
 import json
+import logging
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,7 +12,10 @@ from schemas.work_order import WorkOrderIn
 from services import evidence_service, mapping_service, report_service
 from services import work_order_service as orders
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+config.log_config()
 database.init()
+evidence_service.backfill_metadata()
 app = FastAPI(title="PROOFLINE")
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 
@@ -19,7 +23,15 @@ app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_meth
 @app.get("/api/health")
 def health():
     # Says whether a key exists, not whether Gemma is reachable. preflight.py tests that.
-    return {"ok": True, "model": config.MODEL, "key_configured": config.key_configured()}
+    return {
+        "ok": True,
+        "model": config.MODEL,
+        "fallback_model": config.FALLBACK_MODEL or None,
+        "image_mode": config.IMAGE_MODE,
+        "max_model_image_dim": config.MAX_MODEL_IMAGE_DIM,
+        "allowed_models": list(config.SUPPORTED_GEMMA_MODELS),
+        "key_configured": config.key_configured(),
+    }
 
 
 @app.get("/api/work-orders")

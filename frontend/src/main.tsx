@@ -12,7 +12,9 @@ function App() {
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
   }, [])
-  const [, page, id, tab] = hash.split('/')
+  const [path, query = ''] = hash.split('?')
+  const [, page, id, tab] = path.split('/')
+  const preselectReq = new URLSearchParams(query).get('req') || undefined
   return <>
     <header className="noprint border-b border-white/10">
       <a href="#/" className="mx-auto flex max-w-6xl items-baseline gap-3 px-4 py-4">
@@ -21,7 +23,7 @@ function App() {
       </a>
     </header>
     <main className="mx-auto max-w-6xl px-4 py-8">
-      {page === 'new' ? <Create /> : page === 'order' ? <Order key={id} id={Number(id)} tab={tab ?? 'evidence'} /> : <Dashboard />}
+      {page === 'new' ? <Create /> : page === 'order' ? <Order key={id} id={Number(id)} tab={tab ?? 'evidence'} preselectReq={preselectReq} /> : <Dashboard />}
     </main>
   </>
 }

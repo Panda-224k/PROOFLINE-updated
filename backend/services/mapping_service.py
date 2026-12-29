@@ -32,13 +32,14 @@ def build_prompt(wo, reqs, evidence) -> str:
         "requirements": [{"requirement_id": r["req_id"], "description": r["description"],
                           "expected_printed_value": r["expected_value"] or None,
                           "required_photo": r["photo_instruction"] or None,
-                          "images_tagged_by_technician": [e["image_id"] for e in evidence if r["req_id"] in e["tags"]]}
+                          "technician_tag_hints": [e["image_id"] for e in evidence if r["req_id"] in e["tags"]]}
                          for r in reqs]}
     return f"""WORK ORDER (data):
 {json.dumps(context, indent=1)}
 
 The valid image IDs are: {", ".join(e["image_id"] for e in evidence)}.
-A technician's tag is a claim. Check what each image actually shows.
+Inspect EVERY uploaded image for EVERY requirement.
+Technician tag hints are optional claims and may be missing, incomplete, or incorrect — never skip an image or mark a requirement MISSING solely because of tags.
 
 Return exactly one entry for every requirement_id above, as JSON:
 {{"requirements": [{{"requirement_id": "REQ-01", "status": "SUPPORTED|MISMATCH|MISSING|UNCLEAR",
@@ -48,8 +49,8 @@ Return exactly one entry for every requirement_id above, as JSON:
 
 SUPPORTED: an image clearly shows what is required.
 MISMATCH: an image clearly shows something that conflicts with the requirement.
-MISSING: no image shows the required subject. Use an empty evidence_image_ids.
-UNCLEAR: an image shows the subject but it cannot be judged confidently."""
+MISSING: none of the uploaded images show the required subject at all. Use an empty evidence_image_ids.
+UNCLEAR: an image shows the subject, but it cannot be judged confidently (e.g., blurry, dark, glare, occluded, or cut off)."""
 
 
 def parse(text: str) -> ModelOutput:
@@ -106,6 +107,38 @@ def missing(req, why) -> dict:
             "explanation": why, "uncertainty_notes": [], "suggested_action": None}
 
 
+def _framing_guidance(req, item) -> str:
+    if req.get("expected_value"):
+        return f"Move close and frame the printed label straight-on so '{req['expected_value']}' is centered, sharp, and free of glare."
+    if item["status"] == "UNCLEAR":
+        return "Hold the camera steady in even lighting, avoid glare or shadows, and keep the entire subject clearly in frame."
+    return "Stand straight-on in bright, even lighting so the full subject and surrounding context are clearly visible."
+
+
+def recapture_info(req, item) -> dict | None:
+    """Actionable recapture details for MISSING or UNCLEAR findings, built deterministically."""
+    wanted = (req["photo_instruction"] or req["description"]).rstrip(". ")
+    if item["status"] == "MISSING":
+        why = (item.get("explanation") or "No uploaded photograph shows this requirement.").rstrip(". ")
+        return {
+            "requirement_id": req["req_id"],
+            "description": req["description"],
+            "why_needed": why,
+            "photo_instruction": f"Capture a clear photograph of {wanted}.",
+            "framing_guidance": _framing_guidance(req, item),
+        }
+    if item["status"] == "UNCLEAR":
+        reason = (item["uncertainty_notes"] or [item["observation"]])[0].rstrip(". ")
+        return {
+            "requirement_id": req["req_id"],
+            "description": req["description"],
+            "why_needed": f"Existing evidence could not be confirmed: {reason}.",
+            "photo_instruction": f"Upload a closer, sharper photograph of {wanted}.",
+            "framing_guidance": _framing_guidance(req, item),
+        }
+    return None
+
+
 def gap_request(req, item) -> str | None:
     """Follow-up request, always built from the requirement itself."""
     wanted = (req["photo_instruction"] or req["description"]).rstrip(". ")
@@ -126,33 +159,37 @@ def run(wo_id: int, job: dict):
         wo = orders.get(db, wo_id)
         evidence = evidence_service.listing(db, wo_id)
     reqs = wo["requirements"]
-    untagged = any(not e["tags"] for e in evidence)
-    tagged = {t for e in evidence for t in e["tags"]}
-    # Deterministic MISSING: nothing tagged for it and no untagged photo that could belong to it.
-    ask = [r for r in reqs if r["req_id"] in tagged or untagged]
-    results = {r["req_id"]: missing(r, "No photograph was submitted for this requirement.")
-               for r in reqs if r not in ask}
-    used_model = None
-    if ask:
+    # Evaluate EVERY requirement against ALL uploaded photos. Tags are hints only.
+    # Deterministic MISSING rule applies only when zero photographs exist for the work order.
+    if evidence:
+        ask = list(reqs)
+        results = {}
         stage(1)
         images = [(e["image_id"], config.UPLOAD_DIR / e["filename"]) for e in evidence]
-        text = gemma_service.generate(
+        result = gemma_service.generate_with_meta(
             build_prompt(wo, ask, evidence), images, SYSTEM,
             on_retry=lambda m: job.update(message=m), on_mapping=lambda: stage(2))
         stage(3)
-        results.update(validate(parse(text), ask, {e["image_id"] for e in evidence}))
-        used_model = config.MODEL
+        results.update(validate(parse(result.text), ask, {e["image_id"] for e in evidence}))
+        used_model = result.model
+    else:
+        ask = []
+        results = {r["req_id"]: missing(r, "No photograph was uploaded for this work order.") for r in reqs}
+        used_model = None
 
     stage(4)
     items = []
     for r in reqs:
         item = results[r["req_id"]]
         items.append({**item, "description": r["description"], "expected_value": r["expected_value"],
-                      "source": "gemma" if r in ask else "rule", "gap_request": gap_request(r, item)})
+                      "source": "gemma" if r in ask else "rule",
+                      "gap_request": gap_request(r, item),
+                      "recapture": recapture_info(r, item)})
     supported = sum(i["status"] == "SUPPORTED" for i in items)
     report = {"job_id": wo["job_id"], "requirements": items,
               "coverage": {"supported": supported, "total": len(items)},
-              "overall_status": "EVIDENCE_COMPLETE" if supported == len(items) else "NEEDS_REVIEW"}
+              "overall_status": "EVIDENCE_COMPLETE" if supported == len(items) else "NEEDS_REVIEW",
+              "evidence_snapshot": [e["image_id"] for e in evidence]}
     with database.connect() as db:
         db.execute("INSERT INTO assessments(work_order_id,model,evidence_version,result,created_at) VALUES(?,?,?,?,?)",
                    (wo_id, used_model or "none (rules only)", wo["evidence_version"], json.dumps(report), database.now()))

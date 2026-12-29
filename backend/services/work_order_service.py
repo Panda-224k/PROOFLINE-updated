@@ -39,4 +39,81 @@ def latest_assessment(db, wo_id: int) -> dict | None:
         return None
     wo_version = db.execute("SELECT evidence_version FROM work_orders WHERE id=?", (wo_id,)).fetchone()[0]
     return {**json.loads(row["result"]), "assessment_id": row["id"], "model": row["model"],
-            "analyzed_at": row["created_at"], "stale": row["evidence_version"] != wo_version}
+            "evidence_version": row["evidence_version"], "analyzed_at": row["created_at"],
+            "stale": row["evidence_version"] != wo_version}
+
+
+def assessment_history(db, wo_id: int) -> list[dict]:
+    """Chronological list of stored assessments for a work order."""
+    rows = db.execute("SELECT * FROM assessments WHERE work_order_id=? ORDER BY id ASC", (wo_id,)).fetchall()
+    out = []
+    for row in rows:
+        data = json.loads(row["result"])
+        out.append({
+            "assessment_id": row["id"],
+            "model": row["model"],
+            "evidence_version": row["evidence_version"],
+            "analyzed_at": row["created_at"],
+            "coverage": data["coverage"],
+            "overall_status": data["overall_status"],
+            "evidence_snapshot": data.get("evidence_snapshot"),
+            "requirements": data["requirements"],
+        })
+    return out
+
+
+def resolution_timeline(db, wo_id: int, history: list[dict] | None = None) -> dict | None:
+    """Compare the previous stored assessment against the latest one."""
+    hist = history if history is not None else assessment_history(db, wo_id)
+    if len(hist) < 2:
+        return None
+    prev, curr = hist[-2], hist[-1]
+    prev_map = {r["requirement_id"]: r for r in prev["requirements"]}
+    curr_map = {r["requirement_id"]: r for r in curr["requirements"]}
+    if prev["evidence_snapshot"] is not None and curr["evidence_snapshot"] is not None:
+        new_images = [i for i in curr["evidence_snapshot"] if i not in set(prev["evidence_snapshot"])]
+    else:
+        rows = db.execute(
+            "SELECT image_id FROM evidence WHERE work_order_id=? AND uploaded_at > ? AND uploaded_at <= ? ORDER BY id",
+            (wo_id, prev["analyzed_at"], curr["analyzed_at"])).fetchall()
+        new_images = [r["image_id"] for r in rows]
+
+    changes = []
+    resolved = []
+    unresolved = []
+    for req_id, c in curr_map.items():
+        p_status = prev_map.get(req_id, {}).get("status")
+        c_status = c["status"]
+        if p_status != "SUPPORTED" and c_status == "SUPPORTED":
+            outcome = "resolved"
+            resolved.append(req_id)
+        elif p_status == "SUPPORTED" and c_status != "SUPPORTED":
+            outcome = "regressed"
+            unresolved.append(req_id)
+        elif p_status != c_status:
+            outcome = "changed"
+            if c_status != "SUPPORTED":
+                unresolved.append(req_id)
+        else:
+            outcome = "unchanged"
+            if c_status != "SUPPORTED":
+                unresolved.append(req_id)
+        changes.append({
+            "requirement_id": req_id,
+            "description": c.get("description", ""),
+            "previous_status": p_status,
+            "current_status": c_status,
+            "outcome": outcome,
+        })
+    return {
+        "previous_assessment_id": prev["assessment_id"],
+        "current_assessment_id": curr["assessment_id"],
+        "previous_analyzed_at": prev["analyzed_at"],
+        "current_analyzed_at": curr["analyzed_at"],
+        "previous_coverage": prev["coverage"],
+        "current_coverage": curr["coverage"],
+        "new_image_ids": new_images,
+        "changes": changes,
+        "resolved": resolved,
+        "unresolved": unresolved,
+    }

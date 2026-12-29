@@ -16,7 +16,9 @@ CREATE TABLE IF NOT EXISTS requirements(
 CREATE TABLE IF NOT EXISTS evidence(
   id INTEGER PRIMARY KEY, work_order_id INTEGER NOT NULL REFERENCES work_orders(id), image_id TEXT NOT NULL,
   filename TEXT NOT NULL, original_name TEXT NOT NULL, tags TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0,
-  uploaded_at TEXT NOT NULL, UNIQUE(work_order_id, image_id));
+  uploaded_at TEXT NOT NULL, sha256 TEXT NOT NULL DEFAULT '', width INTEGER, height INTEGER,
+  file_size INTEGER, quality_warnings TEXT NOT NULL DEFAULT '[]',
+  UNIQUE(work_order_id, image_id));
 CREATE TABLE IF NOT EXISTS assessments(
   id INTEGER PRIMARY KEY, work_order_id INTEGER NOT NULL REFERENCES work_orders(id), model TEXT NOT NULL,
   evidence_version INTEGER NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -47,9 +49,26 @@ def connect():
         db.close()
 
 
+EVIDENCE_MIGRATIONS = [
+    ("sha256", "TEXT NOT NULL DEFAULT ''"),
+    ("width", "INTEGER"),
+    ("height", "INTEGER"),
+    ("file_size", "INTEGER"),
+    ("quality_warnings", "TEXT NOT NULL DEFAULT '[]'"),
+]
+
+
+def _migrate(db):
+    cols = {r[1] for r in db.execute("PRAGMA table_info(evidence)")}
+    for name, ddl in EVIDENCE_MIGRATIONS:
+        if name not in cols:
+            db.execute(f"ALTER TABLE evidence ADD COLUMN {name} {ddl}")
+
+
 def init():
     with connect() as db:
         db.executescript(SCHEMA)
+        _migrate(db)
 
 
 def audit(db, wo_id: int, event: str, detail: str = ""):
