@@ -22,7 +22,9 @@ DB_PATH = DATA_DIR / "proofline.db"
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_PIXELS = 20_000_000
 MAX_IMAGES = 8
-CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+_extra_cors = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173", *_extra_cors]
+CORS_ORIGIN_REGEX = r"^https://([a-z0-9-]+\.)*[a-z0-9-]+\.pages\.dev$"
 
 logger = logging.getLogger("proofline.config")
 

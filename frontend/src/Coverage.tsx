@@ -1,4 +1,4 @@
-import type { Report } from './api'
+import { apiUrl, type Report } from './api'
 import Timeline from './Timeline'
 import { Badge, tone, time } from './ui'
 
@@ -38,8 +38,8 @@ export default function Coverage({ report }: { report: Report }) {
         const e = report.evidence.find(x => x.image_id === id)
         if (!e) return <p key={id} className="text-xs text-slate-500">{id}</p>
         return <div key={id} className="space-y-1">
-          <a href={e.url} target="_blank" rel="noreferrer" className="block">
-            <img src={e.url} alt={`${id} evidence`} className="max-h-52 w-full rounded-lg bg-black/30 object-contain" />
+          <a href={apiUrl(e.url)} target="_blank" rel="noreferrer" className="block">
+            <img src={apiUrl(e.url)} alt={`${id} evidence`} className="max-h-52 w-full rounded-lg bg-black/30 object-contain" />
           </a>
           <p className="text-xs text-slate-300">
             <b>{id}</b>{e.removed && ' (removed since analysis)'}

@@ -39,8 +39,11 @@ export type Dashboard = { work_orders: { id: number; job_id: string; title: stri
   recent: { job_id: string; event: string; detail: string; created_at: string; count: number; items: string[] }[]
   stats: DashboardStats }
 
+const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '')
+export const apiUrl = (path: string) => `${API_BASE}${path}`
+
 export async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
-  const res = await fetch('/api' + path, body === undefined ? { method } : {
+  const res = await fetch(apiUrl('/api' + path), body === undefined ? { method } : {
     method: method ?? 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
   if (!res.ok) throw new Error(await detail(res.text(), res.status))
   return res.json()
@@ -53,7 +56,7 @@ async function detail(text: Promise<string>, status: number) {
 export function upload(id: number, form: FormData, progress: (p: number) => void): Promise<Evidence[]> {
   return new Promise((ok, fail) => {
     const x = new XMLHttpRequest()
-    x.open('POST', `/api/work-orders/${id}/evidence`)
+    x.open('POST', apiUrl(`/api/work-orders/${id}/evidence`))
     x.upload.onprogress = e => progress(Math.round((e.loaded / e.total) * 100))
     x.onload = async () => {
       if (x.status < 300) {

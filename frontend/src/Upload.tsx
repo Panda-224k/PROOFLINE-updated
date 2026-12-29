@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, upload, type Assessment, type Evidence, type WorkOrder } from './api'
+import { api, apiUrl, upload, type Assessment, type Evidence, type WorkOrder } from './api'
 import { ErrorBox, time } from './ui'
 
 type Pending = { file: File; url: string; tags: string[] }
@@ -121,7 +121,7 @@ export default function Upload({
 
     {evidence.length > 0 && <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{evidence.map(e => <figure key={e.image_id} className={`card !p-3 space-y-2 ${e.duplicate_of.length ? 'border-rose-400/40' : e.quality_warnings.length ? 'border-amber-400/30' : ''}`}>
-        <img src={e.url} alt={e.image_id} className="h-40 w-full rounded bg-black/30 object-contain" />
+        <img src={apiUrl(e.url)} alt={e.image_id} className="h-40 w-full rounded bg-black/30 object-contain" />
         <figcaption className="space-y-1 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="font-bold text-white">{e.image_id} <span className="font-normal text-slate-400">{e.tags.length ? `hint: ${e.tags.join(', ')}` : 'no tag hint'}</span></span>
